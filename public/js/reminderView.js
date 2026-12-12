@@ -4,6 +4,7 @@
 
 const NotificationSound = {
   ctx: null,
+  alarmTimer: null,
   init() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -57,14 +58,67 @@ const NotificationSound = {
     } catch (e) {
       console.warn('Audio chime playback error:', e);
     }
+  },
+  // Memulai bunyi alarm berulang saat jam pengingat tiba (maksimal 8 kali bunyi)
+  startAlarm() {
+    this.stopAlarm();
+    let count = 0;
+    this.playChime();
+    count += 1;
+    this.alarmTimer = setInterval(() => {
+      if (count >= 8) {
+        this.stopAlarm();
+        return;
+      }
+      this.playChime();
+      count += 1;
+    }, 2200);
+  },
+  stopAlarm() {
+    if (this.alarmTimer) {
+      clearInterval(this.alarmTimer);
+      this.alarmTimer = null;
+    }
   }
 };
+
+const REMINDER_STORAGE_KEY = 'fitstreak_reminder_settings';
 
 const ReminderView = {
   activeDays: [1, 2, 4, 5], // Default sesuai 9. Pengingat@1x.png: Sen, Sel, Kam, Jum
   isEnabled: true,
   reminderHour: '19:00',
   timeZone: 'Asia/Jakarta',
+  schedulerInterval: null,
+
+  loadSavedSettings() {
+    try {
+      const raw = localStorage.getItem(REMINDER_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.activeDays)) this.activeDays = parsed.activeDays;
+      if (typeof parsed.isEnabled === 'boolean') this.isEnabled = parsed.isEnabled;
+      if (parsed.reminderHour) this.reminderHour = parsed.reminderHour;
+      if (parsed.timeZone) this.timeZone = parsed.timeZone;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  saveSettings(extra = {}) {
+    const existing = this.loadSavedSettings() || {};
+    const payload = {
+      activeDays: this.activeDays,
+      isEnabled: this.isEnabled,
+      reminderHour: this.reminderHour,
+      timeZone: this.timeZone,
+      lastTriggeredDate: existing.lastTriggeredDate || null,
+      ...extra
+    };
+    localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(payload));
+    return payload;
+  },
 
   async render(container) {
     container.innerHTML = `
@@ -74,7 +128,11 @@ const ReminderView = {
     `;
 
     try {
+      const saved = this.loadSavedSettings();
       const data = await API.getReminderStatus().catch(() => ({}));
+      if (!saved && data && data.timeZone) {
+        this.timeZone = data.timeZone;
+      }
       this.renderContent(container, data);
     } catch (err) {
       container.innerHTML = `<div class="card"><p style="color:red;">${err.message}</p></div>`;
@@ -171,8 +229,8 @@ const ReminderView = {
 
             <!-- Checkbox Aktifkan Pengingat -->
             <label style="display: flex; align-items: center; gap: 12px; margin-bottom: 24px; cursor: pointer; user-select: none;">
-              <span id="chk-enable-box" style="width: 20px; height: 20px; border-radius: 4px; background: #2563eb; display: inline-flex; align-items: center; justify-content: center; color: #ffffff; font-size: 13px; font-weight: 800;">✓</span>
-              <input type="checkbox" id="chk-enable-reminder" checked style="display: none;" />
+              <span id="chk-enable-box" style="width: 20px; height: 20px; border-radius: 4px; background: ${this.isEnabled ? '#2563eb' : '#e2e8f0'}; display: inline-flex; align-items: center; justify-content: center; color: #ffffff; font-size: 13px; font-weight: 800;">${this.isEnabled ? '✓' : ''}</span>
+              <input type="checkbox" id="chk-enable-reminder" ${this.isEnabled ? 'checked' : ''} style="display: none;" />
               <span style="font-size: 0.98rem; font-weight: 600; color: #111827;">
                 Aktifkan pengingat harian
               </span>
@@ -182,23 +240,21 @@ const ReminderView = {
             <div style="display: flex; gap: 16px; margin-bottom: 22px; flex-wrap: wrap;">
               <div style="flex: 1; min-width: 140px;">
                 <label for="rem-hour" style="display: block; font-size: 0.85rem; font-weight: 600; color: #374151; margin-bottom: 6px;">Jam pengingat</label>
-                <input type="time" id="rem-hour" value="19:00" style="width: 100%; box-sizing: border-box; padding: 11px 14px; border: 1.5px solid #d1d5db; border-radius: 8px; font-size: 0.95rem; color: #111827; background: #ffffff; outline: none;" />
+                <input type="time" id="rem-hour" value="${this.reminderHour}" style="width: 100%; box-sizing: border-box; padding: 11px 14px; border: 1.5px solid #d1d5db; border-radius: 8px; font-size: 0.95rem; color: #111827; background: #ffffff; outline: none;" />
                 <div style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
-                  <button type="button" class="btn-preset-time" data-time="06:00" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; border: 1px solid #d1d5db; background: #ffffff; color: #374151; cursor: pointer;">06:00</button>
-                  <button type="button" class="btn-preset-time" data-time="07:00" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; border: 1px solid #d1d5db; background: #ffffff; color: #374151; cursor: pointer;">07:00</button>
-                  <button type="button" class="btn-preset-time" data-time="18:00" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; border: 1px solid #d1d5db; background: #ffffff; color: #374151; cursor: pointer;">18:00</button>
-                  <button type="button" class="btn-preset-time" data-time="19:00" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; border: 1.5px solid #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 700; cursor: pointer;">19:00</button>
-                  <button type="button" class="btn-preset-time" data-time="20:00" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; border: 1px solid #d1d5db; background: #ffffff; color: #374151; cursor: pointer;">20:00</button>
-                  <button type="button" class="btn-preset-time" data-time="21:00" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; border: 1px solid #d1d5db; background: #ffffff; color: #374151; cursor: pointer;">21:00</button>
+                  ${['06:00', '07:00', '18:00', '19:00', '20:00', '21:00'].map(t => {
+                    const active = this.reminderHour === t;
+                    return `<button type="button" class="btn-preset-time" data-time="${t}" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; border: ${active ? '1.5px solid #2563eb' : '1px solid #d1d5db'}; background: ${active ? '#eff6ff' : '#ffffff'}; color: ${active ? '#1d4ed8' : '#374151'}; font-weight: ${active ? '700' : 'normal'}; cursor: pointer;">${t}</button>`;
+                  }).join('')}
                 </div>
               </div>
 
               <div style="flex: 1.4; min-width: 180px;">
                 <label for="rem-timezone" style="display: block; font-size: 0.85rem; font-weight: 600; color: #374151; margin-bottom: 6px;">Zona waktu</label>
                 <select id="rem-timezone" style="width: 100%; box-sizing: border-box; padding: 11px 14px; border: 1.5px solid #d1d5db; border-radius: 8px; font-size: 0.95rem; color: #111827; background: #ffffff; outline: none;">
-                  <option value="Asia/Jakarta" selected>Asia/Jakarta (WIB)</option>
-                  <option value="Asia/Makassar">Asia/Makassar (WITA)</option>
-                  <option value="Asia/Jayapura">Asia/Jayapura (WIT)</option>
+                  <option value="Asia/Jakarta" ${this.timeZone === 'Asia/Jakarta' ? 'selected' : ''}>Asia/Jakarta (WIB)</option>
+                  <option value="Asia/Makassar" ${this.timeZone === 'Asia/Makassar' ? 'selected' : ''}>Asia/Makassar (WITA)</option>
+                  <option value="Asia/Jayapura" ${this.timeZone === 'Asia/Jayapura' ? 'selected' : ''}>Asia/Jayapura (WIT)</option>
                 </select>
               </div>
             </div>
@@ -247,8 +303,8 @@ const ReminderView = {
             <!-- Gelembung Notifikasi Putih Bersih Sesuai Mockup 9 -->
             <div id="mockup-notification-bubble" style="background-color: #ffffff; border-radius: 16px; padding: 18px 20px; color: #111827; margin-bottom: 24px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); transition: all 0.3s ease;">
               <div style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: #6b7280; margin-bottom: 8px;">
-                <span style="font-size: 1.1rem; line-height: 1;">🔥</span>
-                <span style="font-weight: 600;">FitStreak · <span id="preview-notif-time">19:00</span></span>
+                <img src="/icons/icon.svg" alt="FitStreak" style="width: 18px; height: 18px; border-radius: 4px; display: inline-block;" />
+                <span style="font-weight: 600;">FitStreak · <span id="preview-notif-time">${this.reminderHour}</span></span>
               </div>
               <h4 style="font-size: 1.05rem; font-weight: 700; color: #111827; margin: 0 0 4px 0;">Jangan putus streak-mu!</h4>
               <p style="font-size: 0.85rem; color: #4b5563; line-height: 1.45; margin: 0;">
@@ -258,9 +314,18 @@ const ReminderView = {
 
             <!-- Status Perangkat -->
             <div style="margin-bottom: 22px;">
-              <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 4px;">Status di perangkat ini</div>
-              <div style="font-size: 1.15rem; font-weight: 700; color: #ffffff; margin-bottom: 2px;">Notifikasi aktif</div>
-              <div style="font-size: 0.85rem; color: #cbd5e1;">Chrome di Windows</div>
+              <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 4px;">Status alarm & notifikasi</div>
+              <div id="device-notif-status" style="font-size: 1.05rem; font-weight: 700; color: #ffffff; margin-bottom: 4px;">
+                ${!this.isEnabled ? 'Pengingat dimatikan' : ('Notification' in window && Notification.permission === 'granted' ? 'Alarm & notifikasi aktif' : 'Alarm suara aktif (Browser)')}
+              </div>
+              <div style="font-size: 0.85rem; color: #cbd5e1;">
+                ${apiData && apiData.statusText ? apiData.statusText : `Terjadwal pukul ${this.reminderHour}`}
+              </div>
+              ${('Notification' in window && Notification.permission !== 'granted') ? `
+                <button id="btn-enable-browser-notif" type="button" style="margin-top: 10px; background: #165b39; border: 1px solid #34d399; color: #ffffff; padding: 7px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">
+                  Aktifkan Notifikasi Sistem
+                </button>
+              ` : ''}
             </div>
 
             <!-- Tombol Kirim Notifikasi Uji Sesuai Mockup 9 -->
@@ -469,16 +534,51 @@ const ReminderView = {
         const hour = document.getElementById('rem-hour').value || '19:00';
         const tz = document.getElementById('rem-timezone').value;
         const enabled = document.getElementById('chk-enable-reminder').checked;
+
+        this.reminderHour = hour;
+        this.timeZone = tz;
+        this.isEnabled = enabled;
+        // Reset lastTriggeredDate saat jadwal diubah agar alarm bisa berbunyi di jam baru
+        this.saveSettings({ lastTriggeredDate: null });
+
         try {
+          if ('Notification' in window && Notification.permission === 'default') {
+            await Notification.requestPermission().catch(() => {});
+          }
+          if ('Notification' in window && Notification.permission === 'granted') {
+            await this.subscribeWebPush().catch(() => {});
+          }
           await API.request('/api/profile/reminder', {
             method: 'POST',
-            body: JSON.stringify({ reminderHour: hour, timeZone: tz, isEnabled: enabled })
+            body: JSON.stringify({
+              reminderHour: hour,
+              timeZone: tz,
+              activeDays: this.activeDays,
+              isEnabled: enabled
+            })
           }).catch(() => ({}));
-          this.showToast('PENGATURAN TERSIMPAN', `Pengingat berhasil dijadwalkan pukul ${hour} (${tz}) pada ${this.activeDays.length} hari latihan.`);
+          this.showToast('PENGATURAN TERSIMPAN', `Alarm pengingat aktif pukul ${hour} (${tz}) pada ${this.activeDays.length} hari latihan.`);
           NotificationSound.playChime();
         } catch (e) {
           this.showToast('PENGATURAN TERSIMPAN', `Pengingat disimpan lokal untuk pukul ${hour} (${tz}).`);
           NotificationSound.playChime();
+        }
+      });
+    }
+
+    // 5b. Tombol Aktifkan Notifikasi Sistem & Web Push VAPID
+    const btnEnableBrowserNotif = document.getElementById('btn-enable-browser-notif');
+    if (btnEnableBrowserNotif && 'Notification' in window) {
+      btnEnableBrowserNotif.addEventListener('click', async () => {
+        const perm = await Notification.requestPermission();
+        const statusEl = document.getElementById('device-notif-status');
+        if (perm === 'granted') {
+          await this.subscribeWebPush().catch(() => {});
+          if (statusEl) statusEl.textContent = 'Alarm & Web Push aktif';
+          btnEnableBrowserNotif.style.display = 'none';
+          this.showToast('NOTIFIKASI DIAKTIFKAN', 'Browser & Web Push siap mengirim notifikasi dan membunyikan alarm saat jam tiba.');
+        } else {
+          if (statusEl) statusEl.textContent = 'Notifikasi browser diblokir (Alarm suara tetap aktif)';
         }
       });
     }
@@ -507,21 +607,21 @@ const ReminderView = {
           'Streak 14 hari menunggumu. Ayo check-in hari ini.'
         );
 
-        // Jika browser mendukung & mengizinkan Notification API sistem
+        // Jika browser mendukung & mengizinkan Notification API + Web Push VAPID
         try {
           if ('Notification' in window) {
-            if (Notification.permission === 'granted') {
-              new Notification(`🔥 FitStreak - ${currentTime}`, {
-                body: 'Jangan putus streak-mu! Streak 14 hari menunggumu. Ayo check-in hari ini.',
-                icon: '/icons/icon.svg'
-              });
-            } else if (Notification.permission !== 'denied') {
-              const perm = await Notification.requestPermission();
-              if (perm === 'granted') {
-                new Notification(`🔥 FitStreak - ${currentTime}`, {
-                  body: 'Jangan putus streak-mu! Streak 14 hari menunggumu. Ayo check-in hari ini.',
-                  icon: '/icons/icon.svg'
-                });
+            let perm = Notification.permission;
+            if (perm === 'default') {
+              perm = await Notification.requestPermission();
+            }
+            if (perm === 'granted') {
+              await this.subscribeWebPush().catch(() => {});
+              const testRes = await API.testReminder().catch(() => ({ pushSent: false }));
+              if (!testRes || !testRes.pushSent) {
+                await this.showBrowserNotification(
+                  `FitStreak - ${currentTime}`,
+                  'Jangan putus streak-mu! Streak 14 hari menunggumu. Ayo check-in hari ini.'
+                );
               }
             }
           }
@@ -543,7 +643,7 @@ const ReminderView = {
 
     toast.innerHTML = `
       <div style="position: fixed; top: 24px; right: 24px; z-index: 99999; background: #ffffff; color: #111827; padding: 16px 20px; border-radius: 14px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0,0,0,0.06); min-width: 300px; max-width: 380px; display: flex; gap: 14px; align-items: start; animation: toastSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);">
-        <span style="font-size: 1.6rem; line-height: 1;">🔥</span>
+        <img src="/icons/icon.svg" alt="FitStreak" style="width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;" />
         <div style="flex: 1;">
           <div style="font-size: 0.8rem; font-weight: 700; color: #ea580c; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">
             ${title}
@@ -571,5 +671,213 @@ const ReminderView = {
         toast.innerHTML = '';
       }
     }, 4500);
+  },
+
+  // Mendapatkan tanggal lokal (YYYY-MM-DD), jam (HH:MM), dan hari (1=Sen .. 7=Min) sesuai zona waktu pengguna
+  getNowInTimeZone(timeZone) {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: timeZone || 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      weekday: 'short'
+    }).formatToParts(now);
+
+    const map = {};
+    parts.forEach(p => { map[p.type] = p.value; });
+    const weekdayMap = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
+    const hourStr = map.hour === '24' ? '00' : map.hour;
+    return {
+      dateStr: `${map.year}-${map.month}-${map.day}`,
+      hhmm: `${hourStr}:${map.minute}`,
+      dayOfWeek: weekdayMap[map.weekday] || 1
+    };
+  },
+
+  // Konversi VAPID public key (base64url) ke Uint8Array untuk PushManager
+  urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  },
+
+  // Daftarkan browser ke Web Push API menggunakan VAPID key dari server
+  async subscribeWebPush() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+    const reg = await navigator.serviceWorker.ready;
+    const res = await API.request('/api/profile/vapid-public-key');
+    if (!res || !res.publicKey) return false;
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: this.urlBase64ToUint8Array(res.publicKey)
+      });
+    }
+    await API.request('/api/profile/push-subscribe', {
+      method: 'POST',
+      body: JSON.stringify({ subscription: sub })
+    });
+    return true;
+  },
+
+  async showBrowserNotification(title, body) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && reg.showNotification) {
+          await reg.showNotification(title, {
+            body,
+            icon: '/icons/icon.svg',
+            badge: '/icons/icon.svg',
+            vibrate: [250, 100, 250],
+            requireInteraction: true,
+            tag: 'fitstreak-reminder'
+          });
+          return;
+        }
+      } catch (e) {
+        // Fallback ke Notification constructor
+      }
+    }
+    new Notification(title, { body, icon: '/icons/icon.svg' });
+  },
+
+  // Menjalankan penjadwal alarm otomatis di background setiap 10 detik
+  startAlarmScheduler() {
+    if (this.schedulerInterval) return;
+
+    // Buka kunci AudioContext pada interaksi pertama pengguna agar alarm otomatis bisa berbunyi
+    window.addEventListener('pointerdown', () => NotificationSound.init(), { once: true });
+    window.addEventListener('keydown', () => NotificationSound.init(), { once: true });
+
+    if ('Notification' in window && Notification.permission === 'granted' && typeof API !== 'undefined' && API.getToken()) {
+      this.subscribeWebPush().catch(() => {});
+      const saved = this.loadSavedSettings();
+      if (saved) {
+        API.request('/api/profile/reminder', {
+          method: 'POST',
+          body: JSON.stringify({
+            reminderHour: saved.reminderHour || this.reminderHour,
+            timeZone: saved.timeZone || this.timeZone,
+            activeDays: saved.activeDays || this.activeDays,
+            isEnabled: saved.isEnabled !== false
+          })
+        }).catch(() => {});
+      }
+    }
+
+    this.schedulerInterval = setInterval(() => {
+      this.checkAndTriggerAlarm();
+    }, 10000);
+    setTimeout(() => this.checkAndTriggerAlarm(), 2000);
+  },
+
+  async checkAndTriggerAlarm() {
+    if (typeof API === 'undefined' || !API.getToken()) return;
+
+    this.loadSavedSettings();
+    if (!this.isEnabled) return;
+
+    const saved = this.loadSavedSettings() || {};
+    const { dateStr, hhmm, dayOfWeek } = this.getNowInTimeZone(this.timeZone);
+
+    // Hanya bunyikan pada hari latihan terjadwal dan jam yang cocok, maksimal 1x sehari
+    if (!this.activeDays.includes(dayOfWeek)) return;
+    if (hhmm !== this.reminderHour) return;
+    if (saved.lastTriggeredDate === dateStr) return;
+
+    // Pastikan pengguna belum check-in hari ini (BR-07)
+    try {
+      const status = await API.getReminderStatus();
+      if (status && status.hasCheckedIn) {
+        this.saveSettings({ lastTriggeredDate: dateStr });
+        return;
+      }
+    } catch (e) {
+      // Lanjutkan alarm lokal jika gagal memeriksa API
+    }
+
+    this.saveSettings({ lastTriggeredDate: dateStr });
+    this.triggerAlarm(this.reminderHour);
+  },
+
+  triggerAlarm(hour) {
+    NotificationSound.startAlarm();
+    this.showAlarmBanner(hour);
+
+    try {
+      this.showBrowserNotification(
+        `FitStreak · Alarm Latihan (${hour})`,
+        'Waktunya olahraga! Ayo check-in hari ini supaya streak kamu tidak putus.'
+      );
+    } catch (err) {
+      console.warn('Native notification error:', err);
+    }
+  },
+
+  showAlarmBanner(hour) {
+    let banner = document.getElementById('fitstreak-alarm-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'fitstreak-alarm-banner';
+      document.body.appendChild(banner);
+    }
+
+    banner.innerHTML = `
+      <div style="position: fixed; bottom: 24px; right: 24px; z-index: 100000; background: #11231a; color: #ffffff; padding: 20px 22px; border-radius: 16px; border: 2px solid #34d399; box-shadow: 0 20px 35px rgba(0, 0, 0, 0.35); width: 340px; max-width: calc(100vw - 32px); animation: toastSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
+          <img src="/icons/icon.svg" alt="FitStreak" style="width: 36px; height: 36px; border-radius: 9px;" />
+          <div style="flex: 1;">
+            <div style="font-size: 0.75rem; font-weight: 700; color: #34d399; text-transform: uppercase; letter-spacing: 0.06em;">
+              Alarm Pengingat · ${hour}
+            </div>
+            <div style="font-size: 1rem; font-weight: 700; color: #ffffff;">
+              Waktunya Latihan!
+            </div>
+          </div>
+        </div>
+        <p style="font-size: 0.85rem; color: #cbd5e1; line-height: 1.45; margin: 0 0 16px 0;">
+          Jadwal latihanmu sudah tiba. Lakukan check-in hari ini agar streak tetap terjaga!
+        </p>
+        <div style="display: flex; gap: 10px;">
+          <button id="btn-alarm-checkin" style="flex: 1; background: #22c55e; color: #052e16; border: none; padding: 10px 12px; border-radius: 8px; font-weight: 700; font-size: 0.85rem; cursor: pointer;">
+            Check-in Sekarang
+          </button>
+          <button id="btn-alarm-stop" style="background: rgba(255,255,255,0.12); color: #ffffff; border: 1px solid rgba(255,255,255,0.25); padding: 10px 14px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer;">
+            Matikan
+          </button>
+        </div>
+      </div>
+    `;
+
+    const stopBtn = document.getElementById('btn-alarm-stop');
+    const checkinBtn = document.getElementById('btn-alarm-checkin');
+
+    if (stopBtn) {
+      stopBtn.addEventListener('click', () => {
+        NotificationSound.stopAlarm();
+        banner.innerHTML = '';
+      });
+    }
+
+    if (checkinBtn) {
+      checkinBtn.addEventListener('click', () => {
+        NotificationSound.stopAlarm();
+        banner.innerHTML = '';
+        window.location.hash = '#/checkin';
+      });
+    }
   }
 };

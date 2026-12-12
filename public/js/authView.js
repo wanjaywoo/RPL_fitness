@@ -6,7 +6,7 @@ const AuthView = {
     container.innerHTML = `
       <div class="auth-page">
         <header class="auth-header">
-          <span class="flame-icon">🔥</span>
+          <img src="/icons/icon.svg" alt="FitStreak Logo" class="flame-icon" style="width: 28px; height: 28px; border-radius: 7px; display: inline-block; vertical-align: middle;" />
           <span>FitStreak</span>
         </header>
 
@@ -137,7 +137,7 @@ const AuthView = {
         <!-- Kolom Kiri: Ilustrasi Hijau Gelap Sesuai login.png -->
         <div class="login-left-pane">
           <div class="login-left-logo">
-            <span class="flame-icon">🔥</span>
+            <img src="/icons/icon.svg" alt="FitStreak Logo" class="flame-icon" style="width: 32px; height: 32px; border-radius: 8px; display: inline-block; vertical-align: middle;" />
             <span>FitStreak</span>
           </div>
 

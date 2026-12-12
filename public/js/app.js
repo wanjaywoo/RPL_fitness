@@ -62,6 +62,11 @@ const App = {
       }
     });
 
+    // Jalankan penjadwal alarm pengingat harian di latar belakang
+    if (typeof ReminderView !== 'undefined' && ReminderView.startAlarmScheduler) {
+      ReminderView.startAlarmScheduler();
+    }
+
     // Jalankan rute awal
     this.handleRoute();
   },

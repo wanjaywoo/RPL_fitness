@@ -106,13 +106,65 @@ router.get('/reminder', (req, res) => {
   });
 });
 
-// POST /api/profile/reminder/test: Simulasi pengujian notifikasi pengingat
-router.post('/reminder/test', (req, res) => {
-  const user = userRepository.findById(req.user.id);
+// POST /api/profile/reminder: Simpan preferensi pengingat harian ke server & jadwal Web Push
+router.post('/reminder', (req, res) => {
+  const reminderJob = require('../jobs/reminderJob');
+  const { reminderHour, timeZone, activeDays, isEnabled } = req.body || {};
+  reminderJob.saveReminderPreference(req.user.id, {
+    reminderHour: reminderHour || '19:00',
+    timeZone: timeZone || 'Asia/Jakarta',
+    activeDays: Array.isArray(activeDays) ? activeDays : [1, 2, 4, 5],
+    isEnabled: isEnabled !== false,
+    lastSentDate: null
+  });
   res.json({
     success: true,
-    title: '🔥 FitStreak - Waktunya Latihan!',
+    reminderHour: reminderHour || '19:00',
+    timeZone: timeZone || 'Asia/Jakarta',
+    activeDays: Array.isArray(activeDays) ? activeDays : [1, 2, 4, 5],
+    isEnabled: isEnabled !== false
+  });
+});
+
+// GET /api/profile/vapid-public-key: Mengambil VAPID public key untuk Web Push browser
+router.get('/vapid-public-key', (req, res) => {
+  const reminderJob = require('../jobs/reminderJob');
+  const publicKey = reminderJob.getVapidPublicKey();
+  res.json({ publicKey });
+});
+
+// POST /api/profile/push-subscribe: Menyimpan PushSubscription browser pengguna
+router.post('/push-subscribe', (req, res) => {
+  const reminderJob = require('../jobs/reminderJob');
+  const { subscription } = req.body || {};
+  if (!subscription || !subscription.endpoint) {
+    return res.status(400).json({ error: 'Data subscription Web Push tidak valid.' });
+  }
+  reminderJob.savePushSubscription(req.user.id, subscription);
+  res.json({ success: true, message: 'Perangkat berhasil didaftarkan untuk Web Push.' });
+});
+
+// POST /api/profile/reminder/test: Simulasi & pengujian Web Push notifikasi pengingat
+router.post('/reminder/test', async (req, res) => {
+  const reminderJob = require('../jobs/reminderJob');
+  const user = userRepository.findById(req.user.id);
+  const payload = {
+    title: 'FitStreak - Waktunya Latihan!',
     body: `Halo ${user.name}, ini pengingat harianmu. Jaga konsistensi dan streak latihanmu hari ini!`,
+    url: '/#/checkin'
+  };
+
+  let pushResult = { sent: false };
+  try {
+    pushResult = await reminderJob.sendPushToUser(req.user.id, payload);
+  } catch (err) {
+    pushResult = { sent: false, error: err.message };
+  }
+
+  res.json({
+    success: true,
+    pushSent: pushResult.sent,
+    ...payload,
     timestamp: new Date().toISOString()
   });
 });

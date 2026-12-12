@@ -38,6 +38,14 @@ const server = app.listen(PORT, () => {
   console.log(`🔥 FitStreak PWA Server berjalan di Port ${PORT}`);
   console.log(`🌐 Akses antarmuka di: http://localhost:${PORT}`);
   console.log(`===============================================`);
+
+  // Jalankan cron job pengingat harian (BR-07)
+  try {
+    const reminderJob = require('./jobs/reminderJob');
+    reminderJob.startReminderJob();
+  } catch (err) {
+    console.log('Catatan reminderJob:', err.message);
+  }
 });
 
 module.exports = server;
